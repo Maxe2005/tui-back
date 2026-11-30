@@ -2,8 +2,8 @@
 // the keyboard registers one of these ids while it is open; the footer then shows exactly that
 // context's hints (and the `?` help lists the same rows), and falls back to the zone hints when
 // the last one closes. Hints are data so the footer, the help and the tests read one list.
-import type { Hint } from '../shared/components/hints.js';
-import { KEY_UP_DOWN } from '../shared/components/hints.js';
+import type { Hint } from '../shared/components/dialogs/hints.js';
+import { KEY_UP_DOWN } from '../shared/components/dialogs/hints.js';
 
 const MOVE: Hint = [KEY_UP_DOWN, 'move'];
 const CONFIRM: Hint = ['Enter', 'confirm'];
@@ -17,6 +17,7 @@ const WIZARD_PREVIOUS: Hint = ['Ctrl+←/Ctrl+P', 'previous step'];
 // Keys shared by both Routes right-pane tabs.
 const ROUTES_PANE_KEYS: readonly Hint[] = [
   ['Ctrl+R', 'fire'],
+  ['*', 'favorite'],
   ['Ctrl+←/→', 'tab'],
 ];
 const ROUTES_RULES_PANEL: readonly Hint[] = [
@@ -241,11 +242,31 @@ export const FOOTER_CONTEXTS = {
   'routes-filter': { label: 'Routes filter', hints: [['Enter', 'apply'], ['Esc', 'clear']] },
   'routes-list': {
     label: 'Routes list',
-    hints: [['Enter', 'request'], ['/ f', 'filter'], ['s', 'saved'], ['Home/End', 'jump']],
+    hints: [['Enter', 'request'], ['Ctrl+R', 'fire'], ['*', 'favorite'], ['Tab', 'favorites'], ['/ f', 'filter'], ['p', 'picker'], ['Home/End', 'jump']],
   },
   'routes-list-editable': {
     label: 'Routes list (body editable)',
-    hints: [['Enter', 'request'], ['/ f', 'filter'], ['s', 'saved'], ['e', 'edit body'], ['Home/End', 'jump']],
+    hints: [['Enter', 'request'], ['Ctrl+R', 'fire'], ['*', 'favorite'], ['Tab', 'favorites'], ['/ f', 'filter'], ['p', 'picker'], ['e', 'edit body'], ['Home/End', 'jump']],
+  },
+  'routes-favorites': {
+    label: 'Routes favorites',
+    hints: [['Enter', 'request'], ['Ctrl+R', 'fire'], [KEY_UP_DOWN, 'move'], ['*/d', 'remove'], ['t', 'smoke run'], ['Esc', 'list'], ['Tab', 'next']],
+  },
+  'routes-smoke': {
+    label: 'Routes smoke run',
+    hints: [['Enter', 'open'], ['t', 'run again'], [KEY_UP_DOWN, 'move'], ['Esc', 'close'], ['Tab', 'next']],
+  },
+  'routes-smoke-running': {
+    label: 'Routes smoke run (in flight)',
+    hints: [['Enter', 'open'], [KEY_UP_DOWN, 'move'], ['Esc', 'cancel'], ['Tab', 'next']],
+  },
+  'routes-smoke-confirm': {
+    label: 'Routes smoke run (mutating routes)',
+    hints: [['Enter', 'include mutating'], ['Esc', 'safe ones only']],
+  },
+  'routes-recent': {
+    label: 'Routes recent',
+    hints: [['Enter', 'request'], ['Ctrl+R', 'fire'], [KEY_UP_DOWN, 'move'], ['Esc', 'list'], ['Tab', 'next']],
   },
   'routes-response-raw': {
     label: 'Routes response (raw)',
@@ -277,12 +298,20 @@ export const FOOTER_CONTEXTS = {
     hints: [['Enter', 'retry'], ['Ctrl+O', 'overwrite'], CANCEL],
   },
   'routes-rules-panel': { label: 'Routes filter rules', hints: ROUTES_RULES_PANEL },
-  'routes-body-raw': { label: 'Routes raw body editor', hints: [['Esc', 'done'], ['Enter', 'newline']] },
+  'routes-body-raw': { label: 'Routes raw body editor', hints: [
+      ['Esc', 'done'],
+      ['Ctrl+F', 'format'],
+      ['Ctrl+Z/Y', 'undo/redo'],
+      ['Shift+←→↑↓', 'select'],
+      ['Ctrl+A', 'all'],
+      ['Ctrl+←/→', 'word'],
+      ['Tab', 'indent'],
+    ],
+  },
   'routes-body-tree': {
     label: 'Routes body editor',
     hints: [
       ...ROUTES_BODY_TREE,
-      ['d', 'delete'],
       ['t', 'type'],
       ['r', 'raw'],
       ['←/→', 'fold'],
@@ -295,7 +324,6 @@ export const FOOTER_CONTEXTS = {
     hints: [
       ...ROUTES_BODY_TREE,
       ['a', 'add'],
-      ['d', 'delete'],
       ['t', 'type'],
       ['r', 'raw'],
       ['←/→', 'fold'],
@@ -305,11 +333,11 @@ export const FOOTER_CONTEXTS = {
   },
   'routes-section': {
     label: 'Routes request section',
-    hints: [['Esc', 'list'], ['Tab', 'section'], ['s', 'save'], ...ROUTES_PANE_KEYS],
+    hints: [['Esc', 'list'], ['Tab', 'section'], ['w', 'save'], ...ROUTES_PANE_KEYS],
   },
   'routes-rows-readonly': {
     label: 'Routes request rows',
-    hints: [['Esc', 'list'], ['Tab', 'section'], [KEY_UP_DOWN, 'move'], ['Enter', 'edit'], ['s', 'save'], ...ROUTES_PANE_KEYS],
+    hints: [['Esc', 'list'], ['Tab', 'section'], [KEY_UP_DOWN, 'move'], ['Enter', 'edit'], ['w', 'save'], ...ROUTES_PANE_KEYS],
   },
   'routes-rows': {
     label: 'Routes request rows (editable)',
@@ -319,14 +347,13 @@ export const FOOTER_CONTEXTS = {
       [KEY_UP_DOWN, 'move'],
       ['Enter', 'edit'],
       ['a', 'add'],
-      ['d', 'delete'],
-      ['s', 'save'],
+      ['w', 'save'],
       ...ROUTES_PANE_KEYS,
     ],
   },
   'routes-rows-empty': {
     label: 'Routes request rows (empty)',
-    hints: [['Esc', 'list'], ['Tab', 'section'], ['a', 'add'], ['s', 'save'], ...ROUTES_PANE_KEYS],
+    hints: [['Esc', 'list'], ['Tab', 'section'], ['a', 'add'], ['w', 'save'], ...ROUTES_PANE_KEYS],
   },
   'registry-path': {
     label: 'Repo registry path',
@@ -422,6 +449,22 @@ export const FOOTER_CONTEXTS = {
   'settings-groups': {
     label: 'Settings group list',
     hints: [MOVE, ['Enter', 'open'], TAB_SWITCH, CLOSE],
+  },
+  'edts-system-switch': {
+    label: 'EDTs zone, shared-branches EDT (switchable)',
+    hints: [MOVE, ['Enter', 'switch'], ['f', 'fast-forward'], ['Tab', 'focus'], [':', 'cmd'], ['?', 'help']],
+  },
+  'edts-system-fast-forward': {
+    label: 'EDTs zone, shared-branches EDT (active)',
+    hints: [MOVE, ['f', 'fast-forward'], ['Tab', 'focus'], [':', 'cmd'], ['?', 'help']],
+  },
+  'edts-system-readonly': {
+    label: 'EDTs zone, shared-branches EDT (read-only)',
+    hints: [MOVE, ['Enter', 'explain read-only'], ['Tab', 'focus'], [':', 'cmd'], ['?', 'help']],
+  },
+  'settings-groups-toggle': {
+    label: 'Settings group list, shared-branches switch',
+    hints: [MOVE, ['Space', 'toggle'], TAB_SWITCH, CLOSE],
   },
   'settings-toggle': {
     label: 'Settings toggle group',

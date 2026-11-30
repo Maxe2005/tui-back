@@ -15,7 +15,9 @@
     "tsconfig.json",
     "!src/**/*.test.ts",
     "!src/**/*.test.tsx",
-    "!src/**/test-support"
+    "!src/**/test-support",
+    "!src/**/*.test-support.ts",
+    "!src/**/*.test-support.tsx"
   ],
   "bin": {
     "tui-back": "./src/bin/tui-back.mjs"
@@ -36,6 +38,7 @@
     "vitest": "4.1.10"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "better-sqlite3": "13.0.3",
     "ink": "7.1.1",
     "react": "19.2.8",

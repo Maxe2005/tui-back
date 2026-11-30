@@ -81,6 +81,8 @@ graph LR
   Ports -.implemented by.-> Modules["driven/modules/*"]
 ```
 
+> Amended 2026-11-26 (Sprint Change Proposal, Story 15.13): `src/core/` never imports `node:fs` (type-only imports excepted); file-system effects go through a driven port. dependency-cruiser enforces it.
+
 ### AD-2 — Script/CLI parity via one umbrella binary, shared core code — not TUI self-spawning
 
 - **Binds:** FR-1
@@ -93,11 +95,13 @@ graph LR
 - **Prevents:** hand-invocation and any future automation needing separate code paths, or a `--json` flag a developer has to remember.
 - **Rule:** for the `cli` driving adapter: stdout is human-readable text when the process is attached to a TTY, and a single final JSON line otherwise — `{"ok":true,"data":{...}}` or `{"ok":false,"error":{"code":"...","message":"...","details":{...}}}`; exit code is `0` (success) or `1` (failure) only, finer-grained detail lives in `error.code`, never in exit-code taxonomy. Every core use-case returns exactly this `{ok,data}`/`{ok,error}` shape as its TypeScript return type — the CLI adapter serializes it to the envelope above, the TUI adapter consumes the same object directly (per AD-2), so the shape is identical everywhere even though only the CLI path renders it as text/JSON on stdout.
 
+> Amended 2026-11-26 (Sprint Change Proposal, Stories 15.3/15.15): `--help`, `help`, `<command> --help` and `--version` are successful commands in this envelope (`data.usage` / `data.version`, exit 0); an unknown command or action carries `details.suggestion`. A deprecated alias runs the canonical command with an identical envelope; its deprecation notice goes to stderr on a TTY only, so piped stdout stays one JSON line.
+
 ### AD-4 — Manifest is the only per-repo activation surface
 
 - **Binds:** FR-2, FR-19, FR-20
 - **Prevents:** activating a module, or onboarding a new repo, ever requiring a core code change.
-- **Rule:** a repo is managed iff it carries a root `.tui-back.yaml`, zod-validated on load, declaring `service` (identity), optional `container` (docker-compose/container target name — absent means the service has no Docker runtime: no plain restart, no health, no log stream; amended 2026-10-01, FR-29), optional `migrationCommand` (absent means the service has no migrations — a group update skips the migration step for it without error, FR-10/FR-12), optional `restartCommands` (an ordered list of shell commands, e.g. `["npm i", "npm run d:up"]` — absent means the service has no clean-restart recipe and a group update or standalone trigger falls back to a plain container restart, FR-26), optional `sharedBranch` (default `development` — FR-8), optional `protectedBranches` (a list of branch names the tool must never claim for an EDT — FR-7; absent means only `sharedBranch` is protected; added 2026-09-28, Story 2.42), and `modules` (map of module-id → per-module config, e.g. `route-explorer: {scanner: nestjs-openapi, auth: jose-dev-jwt}`, `shared-types-source: {publishCommand: "npm run v", packageName: "@ianord/shared-types"}`, `shared-types-consumer: {dependency: "@ianord/shared-types", packageJsonPath: "package.json"}` — all parameters optional with these defaults; amended 2026-10-05). A repo or module absent from a manifest is invisible to every tool action — no special-case code anywhere in `core/`.
+- **Rule:** a repo is managed iff it carries a root `.tui-back.yaml`, zod-validated on load, declaring `service` (identity), optional `container` (docker-compose/container target name — absent means the service has no Docker runtime: no plain restart, no health, no log stream; amended 2026-10-01, FR-29), optional `migrationCommand` (absent means the service has no migrations — a group update skips the migration step for it without error, FR-10/FR-12), optional `restartCommands` (an ordered list of shell commands, e.g. `["npm i", "npm run d:up"]` — absent means the service has no clean-restart recipe and a group update or standalone trigger falls back to a plain container restart, FR-26), optional `sharedBranch` (default `development` — FR-8), optional `protectedBranches` (a list of branch names the tool must never claim for an EDT — FR-7; absent means only `sharedBranch` is protected; added 2026-09-28, Story 2.42), and `modules` (map of module-id → per-module config, e.g. `route-explorer: {scanner: nestjs-openapi, auth: jose-dev-jwt}`, `shared-types-source: {publishCommand: "npm run v", packageName: "@ianord/shared-types"}`, `shared-types-consumer: {dependency: "@ianord/shared-types", packageJsonPath: "package.json"}` — all parameters optional with these defaults; amended 2026-10-05). Optional `generatedFiles` (a list of `{glob, command}`: files a command regenerates, settled by re-running it on an update merge conflict — FR-52, AD-26; amended 2026-11-16). A repo or module absent from a manifest is invisible to every tool action — no special-case code anywhere in `core/`.
 
 ### AD-5 — Module implementations are statically registered, never dynamically loaded
 
@@ -117,6 +121,8 @@ graph LR
 - **Prevents:** a future EDT-rename feature forcing a file rename/migration; durable and transient state colliding on the same XDG tier; a crash or bug in one EDT corrupting another EDT's state or reaching into the narrowly-scoped global store (blast-radius isolation, PRD Cross-Cutting NFRs).
 - **Rule:** one SQLite file per EDT at `XDG_DATA_HOME/tui-back/edts/<ulid>.db` — filename is a generated ULID, never the topic (the topic is a field inside the file; FR-3's uniqueness check reads across existing files). One global store at `XDG_DATA_HOME/tui-back/global.db` (saved-request library, per-EDT hide/favorite flags, global favorites) — deliberately narrow, so a bug in it can't touch EDT-specific state and vice versa. Active-EDT pointer and transient UI state (last-used EDT, log-view scroll position, per-zone splitter pane sizes — `EXPERIENCE.md`'s splitter component pattern requires these to persist across sessions, independently per zone) live at `XDG_STATE_HOME/tui-back/state.json`, never inside a `.db`. Each `.db`'s own schema evolves through hand-rolled, numbered `.sql` files tracked by a `schema_version` table — no external migration framework.
 
+> Amended 2026-11-26 (Sprint Change Proposal, Stories 15.5/15.10/15.20, NFR-8): every write of a state/config file (`state.json`, `registry.yaml`, `edts.yaml`, `settings.yaml`) goes through one atomic-write helper (temp file in the same directory, fsync, rename). A multi-file operation (EDT switch) writes an intent journal in `XDG_STATE_HOME/tui-back/` before its first write and removes it after its last; a journal found at startup means an interrupted operation to report and repair. The operation history is `XDG_STATE_HOME/tui-back/history.jsonl`, bounded and append-only.
+
 ### AD-8 — Git-adapter enforces branch-scope safety centrally
 
 - **Binds:** FR-6, FR-7, FR-8, FR-10, FR-11, FR-15
@@ -124,6 +130,8 @@ graph LR
 - **Rule:** every git write passes through `adapters/driven/git`, which rejects — before any `git` invocation — a write targeting a protected branch of that service (its manifest `protectedBranches` ∪ `sharedBranch`, resolved from the manifest at write time), any branch not the current EDT's own registered branch for that service, or a rename whose old or new name is registered as another EDT's own branch. The git-adapter resolves that allowed-branch context itself, by reading current EDT/manifest state directly at write time through `EdtStorePort`/`ManifestPort` — it never trusts a branch name passed in by the caller, closing the gap where a stale or malicious caller-supplied value could bypass the check. No commit or push happens without the developer's explicit approval at the moment it happens. Uncommitted work is always auto-preserved before a tool-triggered branch switch, and the resulting state is re-verified, never assumed.
 
 > Amended 2026-09-28 (Sprint Change Proposal, Stories 2.42–2.43): protected set is manifest-defined per service; renames are gated against other EDTs' ownership.
+
+> Amended 2026-11-16 (Sprint Change Proposal 3, Stories 2.46/2.48): for an EDT with `kind = 'system-shared'` (AD-27) the gate accepts a service's `sharedBranch` as that EDT's own branch for checkout and for the fast-forward pull only, and the quick action may fast-forward a local shared branch from its own `origin` counterpart; commit, merge, rename, delete, push and every other write on a protected branch stay rejected. The carve-out keys on the entry's kind read from the registry at write time, never on a caller-supplied value.
 
 > Amended 2026-09-24 (Sprint Change Proposal, Story 2.39): `GitPort.discardAll` is the single destructive, non-branch-scoped write; it is guarded structurally (explicit per-repo `discard` resolution, still-dirty re-check, sole caller `switch.ts`) rather than by the branch-scope gate.
 
@@ -139,6 +147,8 @@ graph LR
 - **Prevents:** per-zone state fragmentation losing track of which of several concurrent things changed; the store silently going stale when something outside the TUI changes shared state.
 - **Rule:** cross-zone state (active EDT, per-service status, log buffers, in-flight run status) lives in one Zustand store, written to by core use-case results. Zone-local UI state (list cursor, scroll position) stays component-local `useState`. `state.json` (AD-7) is the durable, authoritative record of the active EDT and other persisted transient state — the store's `activeEdt` field is a hydrated cache of it, loaded at TUI startup and re-synced (via `fs.watch` on `state.json`, or an equivalent poll) so a change made by a CLI invocation while the TUI is open is picked up, never silently stale. The store's `logBuffers` field holds only the current rendered/debounced window sourced from `core/logs` (AD-11) — it is a view onto that buffer, not a second independent copy of it.
 
+> Conformance note 2026-11-26 (Sprint Change Proposal, Story 15.6): the `fs.watch`/poll re-sync above was never wired (the store only refreshes after its own switch); Story 15.6 implements it for `state.json` and `edts.yaml`.
+
 ### AD-11 — Logs are ephemeral; Docker remains the log-truth source
 
 - **Binds:** FR-16, FR-17, FR-22
@@ -150,6 +160,8 @@ graph LR
 - **Binds:** FR-16, Cross-Cutting NFR (performance)
 - **Prevents:** Ink's ~30 FPS render ceiling being hit by a naive full-redraw-per-line implementation; a CPU-heavy step run in-process stalling every other concurrent log stream and the UI itself, since Node's single-threaded event loop serves them all.
 - **Rule:** UI interaction response stays under ~150ms; a log line is visible within ~1s of container emission. Log-stream re-renders are debounced/batched, never a full redraw per emitted line. CPU-heavy work is never run synchronously in-process on the TUI's event loop — long-running work goes through the CLI's subprocess boundary (AD-2's other invocation path) instead, which is also what keeps this an I/O-bound workload the event-loop model handles well (research finding). Ink's commonly cited "~30 FPS / >50MB" ceiling traces to secondary sources (via the 2026-08-07 research doc), not an independently re-verified primary source this run — treat it as a directional risk estimate, not a precise number to build against. OpenTUI is the pre-identified fallback if the ceiling is observed as a real problem in practice (SM-8) — not built pre-emptively; note it trades the same-ecosystem React/TS API for a second runtime dependency (Bun), not a drop-in library swap.
+
+> Conformance note 2026-11-26 (Sprint Change Proposal, Story 15.8): log updates reached the store once per line, copying the whole buffer each time; Story 15.8 batches them (one store update per pane per ~50-100 ms) and makes the `core/logs` buffer a real ring buffer.
 
 ### AD-13 — Testing strategy by layer
 
@@ -282,3 +294,15 @@ graph LR
 - **Binds:** FR-48, Epic 11
 - **Prevents:** an agent changing or deleting a developer's workspace without a human decision, and a new subcommand becoming reachable over MCP by accident.
 - **Rule:** the MCP server is a driving adapter (`adapters/driving/mcp/`) over the same subcommand registry as the CLI, in-process. Each tool declares a safety class (`read | write | destructive`) in one registry; an unclassified subcommand fails a guard test. The server itself enforces authorization: `write` and `destructive` calls go through MCP elicitation, per call, with the exact arguments shown, and are refused (fail closed) when the client cannot elicit. Tool annotations are set for clients but never relied on. Stdout carries protocol messages only. Secrets (dev-auth tokens) never appear in results or prompts.
+### AD-26 — Generated-file conflict resolution is manifest-declared (added 2026-11-16, SCP 2)
+
+- **Binds:** FR-52, FR-31
+- **Prevents:** stack- or service-specific merge rules entering `core/` or a compiled-in module when a manifest line can carry them.
+- **Rule:** a repo declares `generatedFiles: [{glob, command}]` in its manifest (AD-4). On an update merge conflict, core runs the declared command (once per distinct command, in the repo directory, through a command-runner port shaped like `RestartPort`) only when every other conflicted path is settled, verifies no conflict marker remains in the matched files, and stages only files matching a declared glob (`GitPort.stagePaths`, AD-8). Resolvers compose behind the single `AutoResolveConflict` seam: each settles only its own files, the row is `auto-resolved` only if together they settled every conflicted path. Core never names a language, a tool or `shared-types`; a stack-specific understanding of a file (a lockfile, a dependency line) stays in a compiled-in module (AD-5, AD-18) behind the same seam. The CLI, MCP and TUI share one builder of the composed resolver. The command is manifest text run in its own repo, the same trust model as `migrationCommand` / `restartCommands`.
+
+### AD-27 — System EDTs are synthesized, never persisted (added 2026-11-16, SCP 3)
+
+- **Binds:** FR-53, FR-6, FR-7, FR-24
+- **Prevents:** a hand-made or stale copy of the "shared branches" EDT drifting from the registry of managed repos, and a second EDT claiming shared branches.
+- **Rule:** the shared-branches EDT is built in memory from `RegistryPort` + each repo's manifest (`members = {service, repoPath, branch: sharedBranch}`), appended by the EDT registry adapter's `list()` only while `edts.sharedBranchesEdtEnabled` is on, and never written to `edts.yaml`. `EdtRegistryEntry.kind = 'system-shared'` marks it (fixed ulid `shared-branches`); every mutation (create under its name, modify, rename, add/remove member, delete) fails `edt-system-readonly` before any write. Core switch and update treat it as any EDT, except that uncommitted work cannot be adopted into it. Turning the setting off while it is the active EDT is refused; an active-EDT pointer naming it while the setting is off falls back to no active EDT with a warning.
+
